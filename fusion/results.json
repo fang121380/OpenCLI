@@ -1,0 +1,408 @@
+[
+  {
+    "name": "基础推荐与计数",
+    "pass": true,
+    "outcome": "1 rows",
+    "gets": 1,
+    "posts": 0
+  },
+  {
+    "name": "条数上限截断",
+    "pass": true,
+    "outcome": "1 rows",
+    "gets": 1,
+    "posts": 0
+  },
+  {
+    "name": "非法 limit=0",
+    "pass": true,
+    "outcome": "ARGUMENT",
+    "gets": 0,
+    "posts": 0
+  },
+  {
+    "name": "空列表报错",
+    "pass": true,
+    "outcome": "EMPTY_RESULT",
+    "gets": 1,
+    "posts": 0
+  },
+  {
+    "name": "换层 data.aweme_list",
+    "pass": true,
+    "outcome": "1 rows",
+    "gets": 1,
+    "posts": 0
+  },
+  {
+    "name": "首批不足时取下一批",
+    "pass": true,
+    "outcome": "2 rows",
+    "gets": 2,
+    "posts": 0
+  },
+  {
+    "name": "重复项去重",
+    "pass": true,
+    "outcome": "2 rows",
+    "gets": 1,
+    "posts": 0
+  },
+  {
+    "name": "排除直播和图文",
+    "pass": true,
+    "outcome": "1 rows",
+    "gets": 1,
+    "posts": 0
+  },
+  {
+    "name": "只有 item_title",
+    "pass": true,
+    "outcome": "1 rows",
+    "gets": 1,
+    "posts": 0
+  },
+  {
+    "name": "直接评论默认预览",
+    "pass": true,
+    "outcome": "preview",
+    "gets": 1,
+    "posts": 0
+  },
+  {
+    "name": "一级评论预览",
+    "pass": true,
+    "outcome": "preview",
+    "gets": 2,
+    "posts": 0
+  },
+  {
+    "name": "显式 false 不发",
+    "pass": true,
+    "outcome": "preview",
+    "gets": 2,
+    "posts": 0
+  },
+  {
+    "name": "楼中楼预览（按各自参数）",
+    "pass": true,
+    "outcome": "preview",
+    "gets": 3,
+    "posts": 0
+  },
+  {
+    "name": "楼中楼只提供子 ID 自动定位",
+    "pass": true,
+    "outcome": "preview",
+    "gets": 3,
+    "posts": 0
+  },
+  {
+    "name": "楼中楼翻至第二页",
+    "pass": true,
+    "outcome": "preview",
+    "gets": 4,
+    "posts": 0
+  },
+  {
+    "name": "空文本拒发",
+    "pass": true,
+    "outcome": "ARGUMENT",
+    "gets": 0,
+    "posts": 0
+  },
+  {
+    "name": "目标不存在拒发",
+    "pass": true,
+    "outcome": "EMPTY_RESULT",
+    "gets": 3,
+    "posts": 0
+  },
+  {
+    "name": "显式空评论 ID 拒发",
+    "pass": true,
+    "outcome": "ARGUMENT",
+    "gets": 0,
+    "posts": 0
+  },
+  {
+    "name": "详情返回另一视频拒发",
+    "pass": true,
+    "outcome": "COMMAND_EXEC",
+    "gets": 1,
+    "posts": 0
+  },
+  {
+    "name": "已删视频拒发",
+    "pass": true,
+    "outcome": "EMPTY_RESULT",
+    "gets": 1,
+    "posts": 0
+  },
+  {
+    "name": "评论归属另一视频拒发",
+    "pass": true,
+    "outcome": "COMMAND_EXEC",
+    "gets": 2,
+    "posts": 0
+  },
+  {
+    "name": "禁评视频拒发",
+    "pass": true,
+    "outcome": "COMMAND_EXEC",
+    "gets": 1,
+    "posts": 0
+  },
+  {
+    "name": "页面标题提示安全验证时拒发",
+    "pass": true,
+    "outcome": "SECURITY_BLOCK",
+    "gets": 0,
+    "posts": 0
+  },
+  {
+    "name": "有效一级回复仅一次",
+    "pass": true,
+    "outcome": "submitted",
+    "gets": 2,
+    "posts": 1
+  },
+  {
+    "name": "有效楼中楼仅一次",
+    "pass": true,
+    "outcome": "submitted",
+    "gets": 3,
+    "posts": 1
+  },
+  {
+    "name": "断网报未知且不重试",
+    "pass": true,
+    "outcome": "command_result_unknown",
+    "gets": 1,
+    "posts": 1
+  },
+  {
+    "name": "空响应报未知且不重试",
+    "pass": true,
+    "outcome": "command_result_unknown",
+    "gets": 1,
+    "posts": 1
+  },
+  {
+    "name": "缺新评论 ID 报未知",
+    "pass": true,
+    "outcome": "command_result_unknown",
+    "gets": 1,
+    "posts": 1
+  },
+  {
+    "name": "错误视频回执报未知",
+    "pass": true,
+    "outcome": "command_result_unknown",
+    "gets": 1,
+    "posts": 1
+  },
+  {
+    "name": "错误父评论回执报未知",
+    "pass": true,
+    "outcome": "command_result_unknown",
+    "gets": 2,
+    "posts": 1
+  },
+  {
+    "name": "正文不符报未知",
+    "pass": true,
+    "outcome": "command_result_unknown",
+    "gets": 1,
+    "posts": 1
+  },
+  {
+    "name": "错误页 HTTP 502 报未知",
+    "pass": true,
+    "outcome": "command_result_unknown",
+    "gets": 1,
+    "posts": 1
+  },
+  {
+    "name": "禁止自动跟随 POST 重定向",
+    "pass": true,
+    "outcome": "submitted",
+    "gets": 1,
+    "posts": 1
+  },
+  {
+    "name": "长数字回执 ID 保真",
+    "pass": true,
+    "outcome": "submitted",
+    "gets": 1,
+    "posts": 1
+  },
+  {
+    "name": "另一种 list 嵌套",
+    "pass": true,
+    "outcome": "1 rows",
+    "gets": 1,
+    "posts": 0
+  },
+  {
+    "name": "接受 limit=50",
+    "pass": true,
+    "outcome": "50 rows",
+    "gets": 1,
+    "posts": 0
+  },
+  {
+    "name": "超 500 个 ASCII 字符本地拒绝",
+    "pass": true,
+    "outcome": "ARGUMENT",
+    "gets": 0,
+    "posts": 0
+  },
+  {
+    "name": "明显过短的评论 ID 本地拒绝",
+    "pass": true,
+    "outcome": "ARGUMENT",
+    "gets": 0,
+    "posts": 0
+  },
+  {
+    "name": "一级评论在第 9 页",
+    "pass": true,
+    "outcome": "preview",
+    "gets": 10,
+    "posts": 0
+  },
+  {
+    "name": "详情需 10 秒才返回",
+    "pass": true,
+    "outcome": "preview",
+    "gets": 1,
+    "posts": 0
+  },
+  {
+    "name": "Muse 参数别名预览",
+    "pass": true,
+    "outcome": "preview",
+    "gets": 2,
+    "posts": 0
+  },
+  {
+    "name": "别名空值拒绝",
+    "pass": true,
+    "outcome": "ARGUMENT",
+    "gets": 0,
+    "posts": 0
+  },
+  {
+    "name": "两参数矛盾拒绝",
+    "pass": true,
+    "outcome": "ARGUMENT",
+    "gets": 0,
+    "posts": 0
+  },
+  {
+    "name": "两参数一致发送一次",
+    "pass": true,
+    "outcome": "submitted",
+    "gets": 2,
+    "posts": 1
+  },
+  {
+    "name": "只有父 ID 拒绝",
+    "pass": true,
+    "outcome": "ARGUMENT",
+    "gets": 0,
+    "posts": 0
+  },
+  {
+    "name": "楼中楼自动定位带对双 ID",
+    "pass": true,
+    "outcome": "submitted",
+    "gets": 3,
+    "posts": 1
+  },
+  {
+    "name": "父 ID 不一致不发",
+    "pass": true,
+    "outcome": "COMMAND_EXEC",
+    "gets": 3,
+    "posts": 0
+  },
+  {
+    "name": "限定自动搜索范围",
+    "pass": true,
+    "outcome": "EMPTY_RESULT",
+    "gets": 6,
+    "posts": 0
+  },
+  {
+    "name": "页面首批不再手动请求",
+    "pass": true,
+    "outcome": "1 rows",
+    "gets": 0,
+    "posts": 0
+  },
+  {
+    "name": "多行 JSON 去重",
+    "pass": true,
+    "outcome": "2 rows",
+    "gets": 0,
+    "posts": 0
+  },
+  {
+    "name": "Base64 响应",
+    "pass": true,
+    "outcome": "1 rows",
+    "gets": 0,
+    "posts": 0
+  },
+  {
+    "name": "HTML 停止且不补请求",
+    "pass": true,
+    "outcome": "COMMAND_EXEC",
+    "gets": 0,
+    "posts": 0
+  },
+  {
+    "name": "截断响应停止",
+    "pass": true,
+    "outcome": "COMMAND_EXEC",
+    "gets": 0,
+    "posts": 0
+  },
+  {
+    "name": "验证标记停止",
+    "pass": true,
+    "outcome": "SECURITY_BLOCK",
+    "gets": 0,
+    "posts": 0
+  },
+  {
+    "name": "其他站点同名路径忽略",
+    "pass": true,
+    "outcome": "1 rows",
+    "gets": 1,
+    "posts": 0
+  },
+  {
+    "name": "已捕获的首批继续分页",
+    "pass": true,
+    "outcome": "2 rows",
+    "gets": 1,
+    "posts": 0
+  },
+  {
+    "name": "页面请求未完成时停止",
+    "pass": true,
+    "outcome": "COMMAND_EXEC",
+    "gets": 0,
+    "posts": 0
+  },
+  {
+    "name": "缺少新评论有效 ID",
+    "pass": true,
+    "outcome": "command_result_unknown",
+    "gets": 1,
+    "posts": 1
+  }
+]

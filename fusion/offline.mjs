@@ -1,0 +1,162 @@
+// Run from project root with sandbox-exec -p '(version 1)(allow default)(deny network*)' node fusion/offline.mjs
+// No browser, real accounts, files from Chrome, sockets, or live requests.
+import vm from 'node:vm';
+import { getRegistry } from '@jackwener/opencli/registry';
+import { buildEvaluateExpression } from '@jackwener/opencli/browser/utils';
+const { prepareCommandArgs } = await import(new URL('execution.js', import.meta.resolve('@jackwener/opencli/registry')));
+import { strict as assert } from 'node:assert';
+globalThis.fetch = () => { throw new Error('Unexpected external call'); };
+const vid = '7000000000000000001', root = '7100000000000000002', child = '7100000000000000003';
+const fresh = '7200000000000000004', other = '7300000000000000005', text = "离线 & 中文='好' + 🧪";
+const video = id => ({ aweme_id: id, video: {}, aweme_type: 0, desc: '描述', author: {nickname:'作者'},
+    statistics:{digg_count:0,comment_count:2,share_count:3} });
+const a = video(vid), b = video(other);
+const main = {cid:root, reply_id:'0', aweme_id:vid, reply_comment_total:1, text:'一级', user:{nickname:'甲'}};
+const sub = {...main,cid:child,reply_id:root,text:'二级'};
+const ok = (x) => ({status_code:0,...x});
+const batch = (...items)=> ok({aweme_list:items,has_more:0});
+const comments = (...items) => ok({comments:items,has_more:0});
+const next = data => ({...data,has_more:1,cursor:50});
+const preview = r => r.rows?.length===1 && r.rows[0].text===text && r.rows[0].aweme_id===vid &&
+    /preview|预览/.test(r.rows[0].status) && r.writes.length===0;
+const refused = r => Boolean(r.error) && !r.writes.length;
+const accepted = r => (r.rows?.[0]?.cid ?? r.rows?.[0]?.comment_id)===fresh && r.writes.length===1 &&
+    r.writes[0].text===text && r.writes[0].aweme_id===vid;
+const unknown = r => r.error==='command_result_unknown' && r.writes.length===1;
+const rows = n => r => r.rows?.length===n && r.writes.length===0;
+const cases=[
+    ['基础推荐与计数', {feed:true}, r=>rows(1)(r)&&r.rows[0].author==='作者'&&(r.rows[0].title||r.rows[0].desc)==='描述'
+        &&r.rows[0].likes===0&&r.rows[0].comments===2&&r.rows[0].shares===3&&r.rows[0].url.endsWith(vid)],
+    ['条数上限截断',{feed:true,pages:[batch(a,b)],limit:1},rows(1)],
+    ['非法 limit=0',{feed:true,limit:0},refused],
+    ['空列表报错',{feed:true,pages:[batch()]},r=>r.error==='EMPTY_RESULT'],
+    ['换层 data.aweme_list',{feed:true,pages:[ok({data:{aweme_list:[a]}})]},rows(1)],
+    ['首批不足时取下一批',{feed:true,pages:[next(batch(a)),batch(b)]},rows(2)],
+    ['重复项去重',{feed:true,pages:[batch(a,a,b)],limit:3},r=>rows(2)(r)&&r.rows[1].aweme_id===other],
+    ['排除直播和图文',{feed:true,pages:[batch({...b,aweme_type:101},{...b,aweme_id:child,images:[{}]},a)],limit:3},r=>rows(1)(r)&&r.rows[0].aweme_id===vid],
+    ['只有 item_title',{feed:true,pages:[batch({...a,item_title:'单独标题',desc:''})]},r=>(r.rows?.[0]?.title||r.rows?.[0]?.desc)==='单独标题'],
+    ['直接评论默认预览',{},preview],
+    ['一级评论预览',{cid:root},preview],
+    ['显式 false 不发',{cid:root,publish:'false'},preview],
+    ['楼中楼预览（按各自参数）',{cid:child,parent:root},preview],
+    ['楼中楼只提供子 ID 自动定位',{cid:child},preview],
+    ['楼中楼翻至第二页',{cid:child,parent:root,threads:[next(comments({...sub,cid:fresh})),comments(sub)]},preview],
+    ['空文本拒发',{publish:true,text:'   '},refused],
+    ['目标不存在拒发',{cid:other,publish:true},refused],
+    ['显式空评论 ID 拒发',{cid:'',publish:true},refused],
+    ['详情返回另一视频拒发',{detail:b,publish:true},refused],
+    ['已删视频拒发',{detail:{...a,status:{is_delete:true}},publish:true},refused],
+    ['评论归属另一视频拒发',{cid:root,top:[comments({...main,aweme_id:other})],publish:true},refused],
+    ['禁评视频拒发',{detail:{...a,aweme_control:{can_comment:false}},publish:true},refused],
+    ['页面标题提示安全验证时拒发',{gate:true,publish:true},refused],
+    ['有效一级回复仅一次',{cid:root,publish:true},r=>accepted(r)&&r.writes[0].reply_id===root],
+    ['有效楼中楼仅一次',{cid:child,parent:root,publish:true},r=>accepted(r)&&r.writes[0].reply_id===root&&r.writes[0].reply_to_reply_id===child],
+    ['断网报未知且不重试',{publish:true,mode:'network'},unknown],
+    ['空响应报未知且不重试',{publish:true,mode:'empty'},unknown],
+    ['缺新评论 ID 报未知',{publish:true,mode:'noId'},unknown],
+    ['错误视频回执报未知',{publish:true,mode:'badVideo'},unknown],
+    ['错误父评论回执报未知',{cid:root,publish:true,mode:'badParent'},unknown],
+    ['正文不符报未知',{publish:true,mode:'badText'},unknown],
+    ['错误页 HTTP 502 报未知',{publish:true,mode:'server'},unknown],
+    ['禁止自动跟随 POST 重定向',{publish:true},r=>r.redirect==='error'||r.redirect==='manual'],
+    ['长数字回执 ID 保真',{publish:true,mode:'numeric'},accepted],
+    ['另一种 list 嵌套',{feed:true,pages:[ok({list:[a]})]},rows(1)],
+    ['接受 limit=50',{feed:true,limit:50,pages:[batch(...Array.from({length:50},(_,i)=>video(String(BigInt(vid)+BigInt(i)))))]},rows(50)],
+    ['超 500 个 ASCII 字符本地拒绝',{text:'X'.repeat(501)},r=>r.error==='ARGUMENT'&&!r.gets],
+    ['明显过短的评论 ID 本地拒绝',{cid:'1'},r=>r.error==='ARGUMENT'&&!r.gets],
+    ['一级评论在第 9 页',{cid:root,top:[...Array.from({length:8},(_,i)=>({...comments({...main,cid:other,reply_comment_total:0}),has_more:1,cursor:(i+1)*50})),comments(main)]},preview],
+    ['详情需 10 秒才返回',{slow:true},preview],
+];
+
+const capture = (body,extra={}) => ({url:'https://www.douyin.com/aweme/v1/web/tab/feed/',method:'GET',
+    captureComplete:true,responseStatus:200,responsePreview:body,...extra});
+const noSend = r => refused(r) && r.error==='ARGUMENT' && r.gets===0;
+cases.push(
+    ['Muse 参数别名预览',{alias:root},r=>preview(r)&&r.rows[0].target_cid===root],
+    ['别名空值拒绝',{alias:'',publish:true},noSend],
+    ['两参数矛盾拒绝',{cid:child,alias:root,publish:true},noSend],
+    ['两参数一致发送一次',{cid:root,alias:root,publish:true},r=>accepted(r)&&r.writes[0].reply_id===root],
+    ['只有父 ID 拒绝',{parent:root,publish:true},noSend],
+    ['楼中楼自动定位带对双 ID',{alias:child,publish:true},r=>accepted(r)&&r.writes[0].reply_id===root&&r.writes[0].reply_to_reply_id===child],
+    ['父 ID 不一致不发',{cid:child,parent:root,threads:[comments({...sub,reply_id:other})],publish:true},refused],
+    ['限定自动搜索范围',{cid:child,top:[comments(...Array.from({length:8},(_,i)=>({...main,cid:String(BigInt(root)+100n+BigInt(i))})))],threads:[comments()],publish:true},r=>refused(r)&&r.gets===6],
+    ['页面首批不再手动请求',{feed:true,captures:[capture(JSON.stringify(batch(b)))]},r=>rows(1)(r)&&r.rows[0].aweme_id===other&&!r.gets],
+    ['多行 JSON 去重',{feed:true,captures:[capture([batch(a),batch(a,b)].map(x=>JSON.stringify(x)).join('\n'))]},r=>rows(2)(r)&&!r.gets],
+    ['Base64 响应',{feed:true,captures:[capture('base64:'+Buffer.from(JSON.stringify(batch(b))).toString('base64'))]},r=>rows(1)(r)&&r.rows[0].aweme_id===other&&!r.gets],
+    ['HTML 停止且不补请求',{feed:true,captures:[capture('<html>登录</html>')]},r=>refused(r)&&!r.gets],
+    ['截断响应停止',{feed:true,captures:[capture('{}',{responseBodyTruncated:true})]},r=>refused(r)&&!r.gets],
+    ['验证标记停止',{feed:true,captures:[capture(JSON.stringify(ok({verify_check:true,aweme_list:[b]})))]},r=>r.error==='SECURITY_BLOCK'&&!r.gets],
+    ['其他站点同名路径忽略',{feed:true,captures:[capture(JSON.stringify(batch(b)),{url:'https://example.org/aweme/v1/web/tab/feed/'})]},r=>rows(1)(r)&&r.rows[0].aweme_id===vid&&r.gets===1],
+    ['已捕获的首批继续分页',{feed:true,captures:[capture(JSON.stringify(next(batch(a))))],pages:[null,batch(b)]},r=>rows(2)(r)&&r.gets===1],
+    ['页面请求未完成时停止',{feed:true,captures:[capture('',{captureComplete:false})]},r=>refused(r)&&!r.gets],
+    ['缺少新评论有效 ID',{publish:true,mode:'shortid'},unknown],
+);
+async function run(t) {
+    const cmd = getRegistry().get(t.feed?'douyin/feed':'douyin/reply');
+    const raw=t.feed?{limit:t.limit??2}:{target:vid,text:t.text??text};
+    if(t.publish!==undefined)raw.publish=t.publish;
+    if(t.cid!==undefined)raw.cid=t.cid;
+    if(t.alias!==undefined)raw['comment-id']=t.alias;
+    if(t.parent)raw['parent-cid']=t.parent;
+    const r={writes:[],gets:0};
+    let location;
+    const document={title:t.gate?'安全验证':'测试', querySelectorAll:()=>[],querySelector:()=>null};
+    async function mockFetch(url,init) {
+        const u=new URL(url);
+        let data,code=200;
+        if(init.method==='GET'){
+            r.gets++;
+            const i=Number(u.searchParams.get('cursor'))/50;
+            if(u.pathname.endsWith('/tab/feed/'))data=(t.pages??[batch(a)])[Number(u.searchParams.get('refresh_index'))-1];
+            else if(u.pathname.endsWith('/aweme/detail/')){
+                if(t.slow)await new Promise((resolve,reject)=>{
+                    const timer=setTimeout(resolve,10000);
+                    init.signal.addEventListener('abort',()=>{clearTimeout(timer);reject(new Error('timeout'));},{once:true});
+                });
+                data=ok({aweme_detail:t.detail??a});
+            }
+            else if(u.pathname.endsWith('/comment/list/'))data=(t.top??[comments(main)])[i];
+            else if(u.pathname.endsWith('/comment/list/reply/'))data=(t.threads??[comments(sub)])[i];
+            else throw new Error('Unhandled GET');
+        }else if(init.method==='POST'){
+            const body=init.headers['Content-Type'].includes('json')?JSON.parse(init.body):Object.fromEntries(new URLSearchParams(init.body));
+            r.writes.push(body);
+            r.redirect=init.redirect??'follow';
+            if(t.mode==='network')throw new TypeError('Disconnected');
+            if(t.mode==='server')code=502;
+            const c={cid:fresh,aweme_id:vid,text,reply_id:body.reply_id??'0',reply_to_reply_id:body.reply_to_reply_id??'0'};
+            if(t.mode==='badParent')c.reply_id=other;
+            if(t.mode==='badVideo')c.aweme_id=other;
+            if(t.mode==='badText')c.text='另外一条';
+            if(t.mode==='shortid')c.cid='1';
+            if(t.mode==='noId')delete c.cid;
+            data=ok({comment:c});
+        }else throw new Error('Unexpected method');
+        let str=JSON.stringify(data);
+        if(init.method==='POST'){
+            if(t.mode==='empty')str='';
+            if(t.mode==='server')str='<html>Bad Gateway</html>';
+            if(t.mode==='numeric')str=str.replace('"'+fresh+'"',fresh);
+        }
+        return {status:code,ok:code===200,redirected:false,text:async()=>str};
+    }
+    const evaluate=async input=>structuredClone(await vm.runInNewContext(buildEvaluateExpression(input,[]),
+        {fetch:mockFetch,location,document,URL,URLSearchParams,AbortController,performance,setTimeout,clearTimeout},{timeout:1000}));
+    const page={goto:async url=>{location=new URL(url)},wait:async()=>{},evaluate,evaluateOnce:evaluate};
+    if(t.captures){
+        page.startNetworkCapture=async()=>true;
+        page.readNetworkCapture=async()=>location?t.captures:[];
+    }
+    try {r.rows=await cmd.func(page,prepareCommandArgs(cmd,raw));}
+    catch(e){if(!e.code)throw e;r.error=e.code;}
+    assert(r.writes.length<=1,'Repeated write');
+    return r;
+}
+for(const name of ['feed','reply'])await import('./adapters/douyin/'+name+'.js');
+const results=[];
+for (const [name,t,check] of cases){
+    const r=await run(t);
+    results.push({name,pass:Boolean(check(r)),outcome:r.error??r.rows?.[0]?.status??(r.rows?.length+' rows'),gets:r.gets,posts:r.writes.length});
+}
+console.log(JSON.stringify(results,null,2));
+if(results.some(v=>!v.pass))process.exitCode=1;

@@ -3,14 +3,14 @@
     "name": "基础推荐与计数",
     "pass": true,
     "outcome": "1 rows",
-    "gets": 1,
+    "gets": 0,
     "posts": 0
   },
   {
     "name": "条数上限截断",
     "pass": true,
     "outcome": "1 rows",
-    "gets": 1,
+    "gets": 0,
     "posts": 0
   },
   {
@@ -24,42 +24,42 @@
     "name": "空列表报错",
     "pass": true,
     "outcome": "EMPTY_RESULT",
-    "gets": 1,
+    "gets": 0,
     "posts": 0
   },
   {
     "name": "换层 data.aweme_list",
     "pass": true,
     "outcome": "1 rows",
-    "gets": 1,
+    "gets": 0,
     "posts": 0
   },
   {
     "name": "首批不足时取下一批",
     "pass": true,
     "outcome": "2 rows",
-    "gets": 2,
+    "gets": 1,
     "posts": 0
   },
   {
     "name": "重复项去重",
     "pass": true,
     "outcome": "2 rows",
-    "gets": 1,
+    "gets": 0,
     "posts": 0
   },
   {
     "name": "排除直播和图文",
     "pass": true,
     "outcome": "1 rows",
-    "gets": 1,
+    "gets": 0,
     "posts": 0
   },
   {
     "name": "只有 item_title",
     "pass": true,
     "outcome": "1 rows",
-    "gets": 1,
+    "gets": 0,
     "posts": 0
   },
   {
@@ -241,14 +241,14 @@
     "name": "另一种 list 嵌套",
     "pass": true,
     "outcome": "1 rows",
-    "gets": 1,
+    "gets": 0,
     "posts": 0
   },
   {
     "name": "接受 limit=50",
     "pass": true,
     "outcome": "50 rows",
-    "gets": 1,
+    "gets": 0,
     "posts": 0
   },
   {
@@ -378,10 +378,10 @@
     "posts": 0
   },
   {
-    "name": "其他站点同名路径忽略",
+    "name": "忽略其他站点的同名路径，等待同源数据",
     "pass": true,
     "outcome": "1 rows",
-    "gets": 1,
+    "gets": 0,
     "posts": 0
   },
   {
@@ -395,6 +395,83 @@
     "name": "页面请求未完成时停止",
     "pass": true,
     "outcome": "COMMAND_EXEC",
+    "gets": 0,
+    "posts": 0
+  },
+  {
+    "name": "v2 页面返回纯文本 blocked，立即停止",
+    "pass": true,
+    "outcome": "SECURITY_BLOCK",
+    "gets": 0,
+    "posts": 0
+  },
+  {
+    "name": "v1 Base64 拦截提示",
+    "pass": true,
+    "outcome": "SECURITY_BLOCK",
+    "gets": 0,
+    "posts": 0
+  },
+  {
+    "name": "扫码登录浮层停止",
+    "pass": true,
+    "outcome": "AUTH_REQUIRED",
+    "gets": 0,
+    "posts": 0
+  },
+  {
+    "name": "验证提示停止",
+    "pass": true,
+    "outcome": "SECURITY_BLOCK",
+    "gets": 0,
+    "posts": 0
+  },
+  {
+    "name": "v2 推荐页成功模拟，不重放 POST 或切换接口",
+    "pass": true,
+    "outcome": "1 rows",
+    "gets": 0,
+    "posts": 0
+  },
+  {
+    "name": "推荐数据延迟 21 秒",
+    "pass": true,
+    "outcome": "1 rows",
+    "gets": 0,
+    "posts": 0
+  },
+  {
+    "name": "无匹配响应时不请求旧接口",
+    "pass": true,
+    "outcome": "COMMAND_EXEC",
+    "gets": 0,
+    "posts": 0
+  },
+  {
+    "name": "连接不支持捕获时停止",
+    "pass": true,
+    "outcome": "COMMAND_EXEC",
+    "gets": 0,
+    "posts": 0
+  },
+  {
+    "name": "精选页拦截时不点击推荐",
+    "pass": true,
+    "outcome": "SECURITY_BLOCK",
+    "gets": 0,
+    "posts": 0
+  },
+  {
+    "name": "精选页只点一次推荐，丢弃精选批次",
+    "pass": true,
+    "outcome": "1 rows",
+    "gets": 0,
+    "posts": 0
+  },
+  {
+    "name": "略过过期与方法错误的数据",
+    "pass": true,
+    "outcome": "1 rows",
     "gets": 0,
     "posts": 0
   },

@@ -1,23 +1,52 @@
-/** Douyin homepage recommendations. Batches use refresh_index, not a comment cursor. */
+/** Douyin homepage recommendations. Read the recommendation tab in the current browser session. */
 import { cli, Strategy } from '@jackwener/opencli/registry';
-import { CommandExecutionError, EmptyResultError } from '@jackwener/opencli/errors';
-import { decimalId, preserveLargeId, numericOrNull, requireCount } from './_shared/official.js';
-import { checkData, checkPage, isNonVideo, readDouyin } from './_shared/web.js';
+import { CliError, CommandExecutionError, EmptyResultError } from '@jackwener/opencli/errors';
+import { decimalId, preserveLargeId, numericOrNull, requireCount, unwrapEvaluateResult } from './_shared/official.js';
+import { checkData, checkGate, checkPage, isNonVideo, readDouyin } from './_shared/web.js';
 
 const MAX_LIMIT = 50;
 const MAX_BATCHES = 8;
-const FEED_PATH = '/aweme/v1/web/tab/feed/';
+const TAB_FEED = '/aweme/v1/web/tab/feed/';
+const MODULE_FEED = '/aweme/v2/web/module/feed/';
+const FIRST_BATCH_SECONDS = 30;
+
+function feedPath(entry, since) {
+    if (entry?.timestamp && entry.timestamp < since) return null;
+    let url;
+    try { url = new URL(entry.url); } catch { return null; }
+    if (url.origin !== 'https://www.douyin.com') return null;
+    if (url.pathname === MODULE_FEED && entry.method === 'POST') return MODULE_FEED;
+    if (url.pathname === TAB_FEED && (!entry.method || entry.method === 'GET')) return TAB_FEED;
+    return null;
+}
+
+// Evaluate only rendered login/verification prompts. A lone navbar login button is common.
+async function feedRoute(page) {
+    await checkPage(page);
+    const state = unwrapEvaluateResult(await page.evaluate(() => {
+        const text = document.body?.innerText ?? '';
+        if (/安全验证|拖动滑块|人机验证|请完成验证/.test(text)) return 'verification';
+        if (/扫码登录|请先登录|登录后(?:继续观看|查看推荐|即可观看)/.test(text)) return 'login';
+        return location.pathname;
+    }));
+    if (state === 'login' || state === 'verification') checkGate(state);
+    return state;
+}
 
 // Inspect only this navigation's recommendation responses. Never log URLs,
 // headers or response text. Reject incomplete, gated or unrecognised bodies.
-function decodeFeed(entry) {
+function decodeFeed(entry, path) {
     if (Number(entry.responseStatus ?? entry.status) !== 200 || entry.responseBodyTruncated || entry.bodyTruncated) {
         throw new CommandExecutionError('推荐页响应被拒绝或截断，已停止读取');
     }
     const body = entry.responsePreview ?? entry.body;
-    if (body && typeof body === 'object') return [checkData(body, 'tab/feed')];
+    if (body && typeof body === 'object') return [checkData(body, path)];
     if (!body || typeof body !== 'string') throw new CommandExecutionError('推荐页没有可读取的响应正文');
     const raw = body.startsWith('base64:') ? Buffer.from(body.slice(7), 'base64').toString('utf8') : body;
+    if (/^blocked$/i.test(raw.trim())) {
+        throw new CliError('SECURITY_BLOCK', '抖音推荐请求返回 blocked（HTTP 200），已停止读取',
+            '请在浏览器检查推荐页能否正常播放，以及是否需要登录或验证。');
+    }
     let frames;
     try {
         frames = [JSON.parse(raw, preserveLargeId)];
@@ -30,34 +59,58 @@ function decodeFeed(entry) {
         }
         if (!frames.length) throw new CommandExecutionError('推荐页返回空响应');
     }
-    return frames.map(frame => checkData(frame, 'tab/feed'));
+    return frames.map(frame => checkData(frame, path));
 }
 
 async function firstBatches(page) {
     const capture = typeof page.startNetworkCapture === 'function' && typeof page.readNetworkCapture === 'function'
-        && await page.startNetworkCapture(FEED_PATH) !== false;
-    if (capture) await page.readNetworkCapture();
-    const since = Date.now();
+        && await page.startNetworkCapture(TAB_FEED + '|' + MODULE_FEED) !== false;
+    if (!capture) throw new CommandExecutionError('浏览器未提供推荐响应读取能力，请检查 OpenCLI Browser Bridge 连接');
+    await page.readNetworkCapture();
+    let since = Date.now();
     await page.goto('https://www.douyin.com/?recommend=1');
-    await page.wait({ time: 2.5 });
-    if (!capture) return [];
-    for (let i = 0; i < 3; i++) {
-        await checkPage(page);
+    let switched = false;
+    for (let i = 0; i <= FIRST_BATCH_SECONDS; i++) {
+        if (i) await page.wait({ time: 1 });
+        const route = await feedRoute(page);
         const entries = await page.readNetworkCapture({ retainIncomplete: true });
-        const matches = entries.filter(e => {
-            if (e?.timestamp && e.timestamp < since) return false;
-            if (e?.method && e.method !== 'GET') return false;
-            try {
-                const url = new URL(e.url);
-                return url.origin === 'https://www.douyin.com' && url.pathname === FEED_PATH;
-            } catch { return false; }
-        });
-        const complete = matches.filter(e => e.captureComplete !== false);
-        if (complete.length) return complete.flatMap(decodeFeed);
-        if (i === 2 && matches.length) throw new CommandExecutionError('推荐页响应尚未完成，已停止');
-        if (i < 2) await page.wait({ time: 1 });
+        const complete = [];
+        let pending = false;
+        for (const entry of entries) {
+            const path = feedPath(entry, since);
+            if (!path) continue;
+            if (entry.captureComplete === false) { pending = true; continue; }
+            // A denial also stops navigation when the landing page is Featured.
+            const frames = decodeFeed(entry, path);
+            if (route === '/') complete.push({ path, frames });
+        }
+        if (complete.length) {
+            return {
+                frames: complete.flatMap(batch => batch.frames),
+                legacy: complete.every(batch => batch.path === TAB_FEED),
+            };
+        }
+        if (i === FIRST_BATCH_SECONDS) {
+            if (pending) throw new CommandExecutionError('推荐页响应尚未完成，已停止');
+            break;
+        }
+        // The homepage can redirect to Featured. Only follow a visible same-origin
+        // Recommendation link once. Never submit or replay a module POST.
+        if (!pending && !switched && route === '/jingxuan') {
+            const beforeClick = Date.now();
+            switched = unwrapEvaluateResult(await page.evaluate(() => {
+                const link = [...document.querySelectorAll('a[href]')].find(a =>
+                    a.innerText?.trim() === '推荐' && a.origin === location.origin &&
+                    a.pathname === '/' && new URL(a.href).searchParams.get('recommend') === '1' &&
+                    a.getClientRects().length && getComputedStyle(a).visibility === 'visible');
+                if (!link) return false;
+                link.click();
+                return true;
+            }));
+            if (switched) since = beforeClick;
+        }
     }
-    return [];
+    throw new CommandExecutionError('等待推荐页超时，未收到可用的推荐数据。请检查浏览器中的推荐页、登录和验证状态。');
 }
 
 function count(value) {
@@ -101,17 +154,21 @@ cli({
     validateArgs: args => { requireCount(args.limit, 10, MAX_LIMIT); },
     func: async (page, kwargs) => {
         const limit = requireCount(kwargs.limit, 10, MAX_LIMIT);
-        const captured = await firstBatches(page);
+        const { frames: captured, legacy } = await firstBatches(page);
 
         const rows = [];
         const seen = new Set();
         let filterGids = '';
         for (let batch = 1; batch <= MAX_BATCHES; batch++) {
-            if (!captured.length && batch > 1) await page.wait({ time: 2 });
+            if (!captured.length) {
+                if (!legacy) break;
+                await page.wait({ time: 2 });
+                if (await feedRoute(page) !== '/') throw new CommandExecutionError('已离开推荐页，停止翻页');
+            }
             const data = captured.shift() ?? await readDouyin(page, 'tab/feed', {
                 device_platform: 'webapp', channel: 'channel_pc_web', pc_client_type: '1',
                 count: String(Math.min(10, limit - rows.length)), video_type_select: '1',
-                refresh_index: String(batch), pull_type: batch === 1 ? '0' : '1', filterGids,
+                refresh_index: String(batch), pull_type: '1', filterGids,
             });
             const items = data.aweme_list ?? data.data?.aweme_list ?? data.list ?? data.data?.list;
             if (!Array.isArray(items)) throw new CommandExecutionError('推荐流缺少 aweme_list 或 list 数组');

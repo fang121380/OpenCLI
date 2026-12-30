@@ -70,6 +70,7 @@ const cases=[
 
 const capture = (body,extra={}) => ({url:'https://www.douyin.com/aweme/v1/web/tab/feed/',method:'GET',
     captureComplete:true,responseStatus:200,responsePreview:body,...extra});
+const moduleCapture = (body,extra={}) => capture(body,{url:'https://www.douyin.com/aweme/v2/web/module/feed/',method:'POST',...extra});
 const noSend = r => refused(r) && r.error==='ARGUMENT' && r.gets===0;
 cases.push(
     ['Muse 参数别名预览',{alias:root},r=>preview(r)&&r.rows[0].target_cid===root],
@@ -86,9 +87,20 @@ cases.push(
     ['HTML 停止且不补请求',{feed:true,captures:[capture('<html>登录</html>')]},r=>refused(r)&&!r.gets],
     ['截断响应停止',{feed:true,captures:[capture('{}',{responseBodyTruncated:true})]},r=>refused(r)&&!r.gets],
     ['验证标记停止',{feed:true,captures:[capture(JSON.stringify(ok({verify_check:true,aweme_list:[b]})))]},r=>r.error==='SECURITY_BLOCK'&&!r.gets],
-    ['其他站点同名路径忽略',{feed:true,captures:[capture(JSON.stringify(batch(b)),{url:'https://example.org/aweme/v1/web/tab/feed/'})]},r=>rows(1)(r)&&r.rows[0].aweme_id===vid&&r.gets===1],
+    ['忽略其他站点的同名路径，等待同源数据',{feed:true,captures:[capture(JSON.stringify(batch(b)),{url:'https://example.org/aweme/v1/web/tab/feed/'}),capture(JSON.stringify(batch(a)))]},r=>rows(1)(r)&&r.rows[0].aweme_id===vid&&!r.gets],
     ['已捕获的首批继续分页',{feed:true,captures:[capture(JSON.stringify(next(batch(a))))],pages:[null,batch(b)]},r=>rows(2)(r)&&r.gets===1],
     ['页面请求未完成时停止',{feed:true,captures:[capture('',{captureComplete:false})]},r=>refused(r)&&!r.gets],
+    ['v2 页面返回纯文本 blocked，立即停止',{feed:true,captures:[moduleCapture('blocked')]},r=>r.error==='SECURITY_BLOCK'&&refused(r)&&!r.gets],
+    ['v1 Base64 拦截提示',{feed:true,captures:[capture('base64:'+Buffer.from('blocked').toString('base64'))]},r=>r.error==='SECURITY_BLOCK'&&refused(r)&&!r.gets],
+    ['扫码登录浮层停止',{feed:true,body:'登录\n扫码登录\n验证码登录'},r=>r.error==='AUTH_REQUIRED'&&refused(r)&&!r.gets],
+    ['验证提示停止',{feed:true,body:'请完成验证'},r=>r.error==='SECURITY_BLOCK'&&refused(r)&&!r.gets],
+    ['v2 推荐页成功模拟，不重放 POST 或切换接口',{feed:true,body:'登录',captures:[moduleCapture(JSON.stringify(next(batch(b))))]},r=>rows(1)(r)&&r.rows[0].aweme_id===other&&!r.gets],
+    ['推荐数据延迟 21 秒',{feed:true,delay:21,captures:[capture(JSON.stringify(batch(b)))]},r=>rows(1)(r)&&!r.gets&&r.rows[0].aweme_id===other],
+    ['无匹配响应时不请求旧接口',{feed:true,captures:[]},r=>r.error==='COMMAND_EXEC'&&refused(r)&&!r.gets],
+    ['连接不支持捕获时停止',{feed:true,unsupported:true},r=>refused(r)&&!r.gets],
+    ['精选页拦截时不点击推荐',{feed:true,featured:true,captures:[moduleCapture('blocked')]},r=>r.error==='SECURITY_BLOCK'&&!r.clicks&&refused(r)&&!r.gets],
+    ['精选页只点一次推荐，丢弃精选批次',{feed:true,featured:true,captures:[moduleCapture(JSON.stringify(batch(b)))]},r=>rows(1)(r)&&r.rows[0].aweme_id===other&&r.clicks===1&&!r.gets],
+    ['略过过期与方法错误的数据',{feed:true,captures:[moduleCapture('blocked',{timestamp:1}),moduleCapture('blocked',{method:'GET'}),capture(JSON.stringify(batch(a)))]},r=>rows(1)(r)&&!r.gets],
     ['缺少新评论有效 ID',{publish:true,mode:'shortid'},unknown],
 );
 async function run(t) {
@@ -99,8 +111,11 @@ async function run(t) {
     if(t.alias!==undefined)raw['comment-id']=t.alias;
     if(t.parent)raw['parent-cid']=t.parent;
     const r={writes:[],gets:0};
-    let location;
-    const document={title:t.gate?'安全验证':'测试', querySelectorAll:()=>[],querySelector:()=>null};
+    let location,seconds=0;
+    const link = {innerText:'推荐',origin:'https://www.douyin.com',pathname:'/',href:'https://www.douyin.com/?recommend=1',
+        getClientRects:()=>[{}],click:()=>{r.clicks=(r.clicks??0)+1;location=new URL(link.href)}};
+    const document={title:t.gate?'安全验证':'测试',body:{innerText:t.body??''},
+        querySelectorAll:q=>t.featured&&q==='a[href]'?[link]:[],querySelector:()=>null};
     async function mockFetch(url,init) {
         const u=new URL(url);
         let data,code=200;
@@ -141,11 +156,18 @@ async function run(t) {
         return {status:code,ok:code===200,redirected:false,text:async()=>str};
     }
     const evaluate=async input=>structuredClone(await vm.runInNewContext(buildEvaluateExpression(input,[]),
-        {fetch:mockFetch,location,document,URL,URLSearchParams,AbortController,performance,setTimeout,clearTimeout},{timeout:1000}));
-    const page={goto:async url=>{location=new URL(url)},wait:async()=>{},evaluate,evaluateOnce:evaluate};
-    if(t.captures){
-        page.startNetworkCapture=async()=>true;
-        page.readNetworkCapture=async()=>location?t.captures:[];
+        {fetch:mockFetch,location,document,getComputedStyle:()=>({visibility:"visible"}),URL,URLSearchParams,AbortController,performance,setTimeout,clearTimeout},{timeout:1000}));
+    const page={goto:async url=>{location=new URL(t.featured?'https://www.douyin.com/jingxuan':url)},
+        wait:async({time})=>{seconds+=time},evaluate,evaluateOnce:evaluate};
+    if(t.feed&&!t.unsupported){
+        let patterns;
+        page.startNetworkCapture=async p=>{patterns=p.split('|');return true};
+        page.readNetworkCapture=async()=>{
+            if(!location||seconds<(t.delay??0))return [];
+            if(location.pathname==='/jingxuan'&&t.captures[0].responsePreview!=='blocked')return [moduleCapture(JSON.stringify(batch(a)))];
+            const entries=t.captures??[capture(JSON.stringify(t.pages?.[0]??batch(a)))];
+            return entries.filter(e=>patterns.some(p=>e.url.includes(p)));
+        };
     }
     try {r.rows=await cmd.func(page,prepareCommandArgs(cmd,raw));}
     catch(e){if(!e.code)throw e;r.error=e.code;}

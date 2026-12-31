@@ -1,0 +1,19 @@
+{
+  "name": "opencli-douyin-fusion",
+  "version": "1.0.0",
+  "private": true,
+  "description": "抖音推荐页读取、单步切换及评论目标预览，适配 OpenCLI 2.2.0",
+  "type": "module",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=20.18.1"
+  },
+  "scripts": {
+    "start": "node run.mjs",
+    "doctor": "node run.mjs doctor",
+    "test": "node verify.mjs"
+  },
+  "dependencies": {
+    "@jackwener/opencli": "2.2.0"
+  }
+}

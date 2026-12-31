@@ -145,7 +145,7 @@ export function toFeedRow(item, rank) {
 const RECOMMEND_URL = 'https://www.douyin.com/?recommend=1';
 
 // Runs inside the browser. Use only the recommendation cards the page rendered.
-function visibleFeed() {
+function visibleFeed(advanceFrom) {
     if (location.href !== 'https://www.douyin.com/?recommend=1') return null;
     const entries = [...document.querySelectorAll('[data-e2e="feed-item"]')];
     const cards = entries.map(card => {
@@ -164,8 +164,30 @@ function visibleFeed() {
         };
     });
     const active = cards.filter(c => c.active);
-    if (active.length !== 1) return null;
+    // Live tiles have no feed-active-video or aweme ID. Only recognise a tile
+    // covering the viewport centre, with its own centre unobstructed.
+    const liveSlot = entries.findIndex(card => {
+        const tile = card.querySelector('[data-e2e="feed-live"]');
+        if (!tile) return false;
+        const { left, top, width, height } = tile.getBoundingClientRect();
+        return left < innerWidth / 2 && left + width > innerWidth / 2
+            && top < innerHeight / 2 && top + height > innerHeight / 2
+            && tile.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+    });
+    if (active.length + Number(liveSlot >= 0) !== 1) return null;
     const current = active[0];
+    const key = current ? current.id : 'live:' + liveSlot;
+    if (advanceFrom !== undefined) {
+        // Recheck the card and hit target in the same task as the single click.
+        const button = document.querySelector('[data-e2e="video-switch-next-arrow"]');
+        if (key !== advanceFrom || !button?.getClientRects().length ||
+            button.getAttribute('aria-disabled') === 'true') return false;
+        const rect = button.getBoundingClientRect();
+        if (!button.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2))) return false;
+        button.click();
+        return true;
+    }
+    if (!current) return { live: true, activeId: key };
     const upcoming = cards.filter(c => !c.active && c.top > current.top).sort((a, b) => a.top - b.top);
     return {
         activeId: current.id, ready: current.ready,
@@ -190,20 +212,17 @@ export async function readTab(page, limit, next = false) {
         if (await feedRoute(page) !== '/') throw new CommandExecutionError('标签页已离开推荐页');
         const snapshot = unwrapEvaluateResult(await page.evaluate(visibleFeed));
         last = snapshot;
-        if (!/^[1-9]\d{9,24}$/.test(snapshot?.activeId) || !snapshot.ready || previous === snapshot.activeId) continue;
+        if (snapshot?.live) {
+            if (!next || previous) {
+                const hint = previous ? '点击后当前为直播，已停止，未继续翻页' : '当前为直播，没有短视频数据。可用 --next 切换一次';
+                throw Object.assign(new EmptyResultError('douyin feed', hint),
+                    { details: { reason: 'live_card', clicks: previous ? 1 : 0 } });
+            }
+        } else if (!/^[1-9]\d{9,24}$/.test(snapshot?.activeId) || !snapshot.ready || previous === snapshot.activeId) continue;
         if (next && !previous) {
             previous = snapshot.activeId;
-            const moved = unwrapEvaluateResult(await page.evaluateOnce('(' + function advanceOnce(id) {
-                const active = document.querySelector('[data-e2e="feed-active-video"]');
-                const button = document.querySelector('[data-e2e="video-switch-next-arrow"]');
-                if (location.href !== 'https://www.douyin.com/?recommend=1' ||
-                    active?.getAttribute('data-e2e-vid') !== id || !button?.getClientRects().length ||
-                    button.getAttribute('aria-disabled') === 'true') return false;
-                const rect = button.getBoundingClientRect();
-                if (!button.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2))) return false;
-                button.click();
-                return true;
-            }.toString() + ')(' + JSON.stringify(previous) + ')'));
+            const moved = unwrapEvaluateResult(await page.evaluateOnce(
+                '(' + visibleFeed.toString() + ')(' + JSON.stringify(previous) + ')'));
             if (!moved) throw new CommandExecutionError('未找到可用的下一条按钮，或当前视频已经改变');
             i = 0;
             continue;
@@ -221,7 +240,7 @@ export async function readTab(page, limit, next = false) {
             rows.push(row);
             if (rows.length >= limit) break;
         }
-        if (rows.length && (!next || rows[0].aweme_id === snapshot.activeId)) return rows;
+        if (rows.length && rows[0].aweme_id === snapshot.activeId) return rows;
     }
     if (!previous) throw new EmptyResultError('douyin feed', '推荐页尚无可读取的视频卡片');
     let reason, hint;

@@ -507,6 +507,56 @@
     "clicks": 0
   },
   {
+    "name": "直播不冒充视频，读取不点击",
+    "pass": true,
+    "reason": "live_card",
+    "outcome": "EMPTY_RESULT",
+    "gets": 0,
+    "posts": 0,
+    "clicks": 0
+  },
+  {
+    "name": "明确下一条可离开直播",
+    "pass": true,
+    "outcome": "1 rows",
+    "gets": 0,
+    "posts": 0,
+    "clicks": 1
+  },
+  {
+    "name": "切入直播后停止，不再点击",
+    "pass": true,
+    "reason": "live_card",
+    "outcome": "EMPTY_RESULT",
+    "gets": 0,
+    "posts": 0,
+    "clicks": 1
+  },
+  {
+    "name": "直播下一条按钮被遮挡时不点击",
+    "pass": true,
+    "outcome": "COMMAND_EXEC",
+    "gets": 0,
+    "posts": 0,
+    "clicks": 0
+  },
+  {
+    "name": "屏外直播不能当作当前卡片",
+    "pass": true,
+    "outcome": "EMPTY_RESULT",
+    "gets": 0,
+    "posts": 0,
+    "clicks": 0
+  },
+  {
+    "name": "当前资料冲突，不能把预加载当作当前视频",
+    "pass": true,
+    "outcome": "EMPTY_RESULT",
+    "gets": 0,
+    "posts": 0,
+    "clicks": 0
+  },
+  {
     "name": "下一条点击一次，核对切换后的 ID",
     "pass": true,
     "outcome": "1 rows",

@@ -193,6 +193,10 @@ const card = (id, top, active=false, infoId=id, label='', readyState=4) => {
 };
 const active = card(vid,0,true);
 const queued = card(other,900);
+const live = (top=0) => {
+    const tile={getBoundingClientRect:()=>({top,left:100,width:900,height:800}),contains:el=>el===tile};
+    return {innerText:'直播中',getBoundingClientRect:()=>({top}),querySelector:q=>q.includes('feed-live')?tile:null};
+};
 async function guest(name,opts,check) {
     let clicks=0;
     const location = new URL(opts.url??'https://www.douyin.com/?recommend=1');
@@ -202,9 +206,9 @@ async function guest(name,opts,check) {
     const document={body:{innerText:opts.text??'登录'},title:'抖音',
         querySelectorAll:q=>q==='[data-e2e="feed-item"]'?cards():[],
         querySelector:q=>q.includes('next-arrow')?button:cards().map(c=>c.querySelector(q)).find(Boolean),
-        elementFromPoint:()=>opts.covered?null:button};
+        elementFromPoint:(x,y)=>x<5?(opts.covered?null:button):cards().map(c=>c.querySelector('[data-e2e="feed-live"]')).find(l=>l&&l.getBoundingClientRect().top===0)};
     const evaluate=async input=>structuredClone(vm.runInNewContext(buildEvaluateExpression(input,[]),
-        {location,document},{timeout:1000}));
+        {location,document,innerHeight:800,innerWidth:1200},{timeout:1000}));
     let data, error, reason;
     try { data=await readTab({evaluate,evaluateOnce:evaluate,wait:async()=>{}},opts.limit??3,!!opts.next); }
     catch(e){if(!e.code)throw e;error=e.code;reason=e.details?.reason;}
@@ -213,6 +217,12 @@ async function guest(name,opts,check) {
 await guest('游客页读当前与预加载，缩写计数标注',{},(d,e,c)=>!c&&d?.length===2&&d[0].likes===1637000&&d[0].comments===9020&&d[0].shares===null&&d[0].approximate_counts.join()==='likes'&&d[1].url.endsWith(other));
 await guest('游客页 limit=1',{limit:1},d=>d?.length===1&&d[0].aweme_id===vid);
 await guest('游客页过滤上一条、重复、广告和 ID 不一致的卡片',{cards:[card(child,-900),active,card(vid,300),card(child,400,false,child,'广告'),card(other,500,false,child)]},d=>d?.length===1&&d[0].aweme_id===vid);
+await guest('直播不冒充视频，读取不点击',{cards:[live(),queued]},(d,e,c,r)=>e==='EMPTY_RESULT'&&r==='live_card'&&!c);
+await guest('明确下一条可离开直播',{next:true,cards:[live(),queued],advance:true},(d,e,c)=>d?.[0].aweme_id===other&&c===1);
+await guest('切入直播后停止，不再点击',{next:true,advance:true,after:[live(),queued]},(d,e,c,r)=>e==='EMPTY_RESULT'&&r==='live_card'&&c===1);
+await guest('直播下一条按钮被遮挡时不点击',{next:true,cards:[live()],covered:true},(d,e,c)=>e==='COMMAND_EXEC'&&!c);
+await guest('屏外直播不能当作当前卡片',{next:true,cards:[live(-900),queued]},(d,e,c)=>e==='EMPTY_RESULT'&&!c);
+await guest('当前资料冲突，不能把预加载当作当前视频',{cards:[card(vid,0,true,child),queued]},(d,e,c)=>e==='EMPTY_RESULT'&&!c);
 await guest('下一条点击一次，核对切换后的 ID',{next:true,advance:true},(d,e,c)=>d?.[0].aweme_id===other&&c===1);
 const stalled = reason => (d,e,c,r) => !d && e==='EMPTY_RESULT' && c===1 && r===reason;
 await guest('下一条未切换不重试',{next:true},stalled('unchanged'));

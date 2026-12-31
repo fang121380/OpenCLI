@@ -481,5 +481,114 @@
     "outcome": "command_result_unknown",
     "gets": 1,
     "posts": 1
+  },
+  {
+    "name": "游客页读当前与预加载，缩写计数标注",
+    "pass": true,
+    "outcome": "2 rows",
+    "gets": 0,
+    "posts": 0,
+    "clicks": 0
+  },
+  {
+    "name": "游客页 limit=1",
+    "pass": true,
+    "outcome": "1 rows",
+    "gets": 0,
+    "posts": 0,
+    "clicks": 0
+  },
+  {
+    "name": "游客页过滤上一条、重复、广告和 ID 不一致的卡片",
+    "pass": true,
+    "outcome": "1 rows",
+    "gets": 0,
+    "posts": 0,
+    "clicks": 0
+  },
+  {
+    "name": "下一条点击一次，核对切换后的 ID",
+    "pass": true,
+    "outcome": "1 rows",
+    "gets": 0,
+    "posts": 0,
+    "clicks": 1
+  },
+  {
+    "name": "下一条未切换不重试",
+    "pass": true,
+    "reason": "unchanged",
+    "outcome": "EMPTY_RESULT",
+    "gets": 0,
+    "posts": 0,
+    "clicks": 1
+  },
+  {
+    "name": "仅上一条和当前卡片，未加载后续视频",
+    "pass": true,
+    "reason": "no_next_card",
+    "outcome": "EMPTY_RESULT",
+    "gets": 0,
+    "posts": 0,
+    "clicks": 1
+  },
+  {
+    "name": "视频 ID 已切换但播放器未就绪",
+    "pass": true,
+    "reason": "player_pending",
+    "outcome": "EMPTY_RESULT",
+    "gets": 0,
+    "posts": 0,
+    "clicks": 1
+  },
+  {
+    "name": "视频 ID 已切换但资料未就绪",
+    "pass": true,
+    "reason": "metadata_pending",
+    "outcome": "EMPTY_RESULT",
+    "gets": 0,
+    "posts": 0,
+    "clicks": 1
+  },
+  {
+    "name": "点击后当前卡片消失",
+    "pass": true,
+    "reason": "active_card_missing",
+    "outcome": "EMPTY_RESULT",
+    "gets": 0,
+    "posts": 0,
+    "clicks": 1
+  },
+  {
+    "name": "按钮被遮挡不点击",
+    "pass": true,
+    "outcome": "COMMAND_EXEC",
+    "gets": 0,
+    "posts": 0,
+    "clicks": 0
+  },
+  {
+    "name": "游客页登录提示停止",
+    "pass": true,
+    "outcome": "AUTH_REQUIRED",
+    "gets": 0,
+    "posts": 0,
+    "clicks": 0
+  },
+  {
+    "name": "游客页验证提示停止",
+    "pass": true,
+    "outcome": "SECURITY_BLOCK",
+    "gets": 0,
+    "posts": 0,
+    "clicks": 0
+  },
+  {
+    "name": "已切换至精选时不点击",
+    "pass": true,
+    "outcome": "COMMAND_EXEC",
+    "gets": 0,
+    "posts": 0,
+    "clicks": 0
   }
 ]

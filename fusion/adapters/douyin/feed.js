@@ -36,8 +36,13 @@ async function feedRoute(page) {
 // Inspect only this navigation's recommendation responses. Never log URLs,
 // headers or response text. Reject incomplete, gated or unrecognised bodies.
 function decodeFeed(entry, path) {
-    if (Number(entry.responseStatus ?? entry.status) !== 200 || entry.responseBodyTruncated || entry.bodyTruncated) {
-        throw new CommandExecutionError('推荐页响应被拒绝或截断，已停止读取');
+    const status = Number(entry.responseStatus ?? entry.status);
+    if (!Number.isInteger(status) || status < 100 || status > 599) {
+        throw new CommandExecutionError('推荐请求缺少有效的 HTTP 状态码，已停止读取');
+    }
+    if (status !== 200) throw new CommandExecutionError('推荐请求返回 HTTP ' + status + '，已停止读取');
+    if (entry.responseBodyTruncated || entry.bodyTruncated) {
+        throw new CommandExecutionError('浏览器捕获的推荐响应被截断，已停止读取');
     }
     const body = entry.responsePreview ?? entry.body;
     if (body && typeof body === 'object') return [checkData(body, path)];
@@ -137,23 +142,157 @@ export function toFeedRow(item, rank) {
     };
 }
 
+const RECOMMEND_URL = 'https://www.douyin.com/?recommend=1';
+
+// Runs inside the browser. Use only the recommendation cards the page rendered.
+function visibleFeed() {
+    if (location.href !== 'https://www.douyin.com/?recommend=1') return null;
+    const entries = [...document.querySelectorAll('[data-e2e="feed-item"]')];
+    const cards = entries.map(card => {
+        const find = key => card.querySelector('[data-e2e="' + key + '"]');
+        const text = key => find(key)?.innerText?.trim() ?? '';
+        const active = find('feed-active-video');
+        const player = active ?? find('feed-video');
+        const id = player?.getAttribute('data-e2e-vid');
+        const video = player?.querySelector('video');
+        const valid = video && /^[1-9]\d{9,24}$/.test(id) && id === find('video-info')?.getAttribute('data-e2e-aweme-id')
+            && !/^(广告|直播|图文)$/m.test(card.innerText);
+        return {
+            top: card.getBoundingClientRect().top, active: !!active, id, ready: video?.readyState >= 2,
+            item: valid ? { id, title: text('video-desc'), author: text('feed-video-nickname').replace(/^@/, ''),
+                likes: text('video-player-digg'), comments: text('feed-comment-icon'), shares: text('video-player-share') } : null,
+        };
+    });
+    const active = cards.filter(c => c.active);
+    if (active.length !== 1) return null;
+    const current = active[0];
+    const upcoming = cards.filter(c => !c.active && c.top > current.top).sort((a, b) => a.top - b.top);
+    return {
+        activeId: current.id, ready: current.ready,
+        hasNextCard: upcoming.some(c => c.id && c.id !== current.id),
+        items: [current, ...upcoming].map(c => c.item).filter(Boolean),
+    };
+}
+
+function pageCount(value) {
+    const match = /^(\d+(?:\.\d+)?)(万|亿)?$/.exec(value.replace(/[,，]/g, ''));
+    if (!match) return null;
+    const multiplier = match[2] === '亿' ? 1e8 : match[2] === '万' ? 1e4 : 1;
+    return count(Math.round(Number(match[1]) * multiplier));
+}
+
+export async function readTab(page, limit, next = false) {
+    let previous;
+    let last;
+    // Give the player its own readiness budget after the single click.
+    for (let i = 0; i <= 10; i++) {
+        if (i) await page.wait({ time: 0.5 });
+        if (await feedRoute(page) !== '/') throw new CommandExecutionError('标签页已离开推荐页');
+        const snapshot = unwrapEvaluateResult(await page.evaluate(visibleFeed));
+        last = snapshot;
+        if (!/^[1-9]\d{9,24}$/.test(snapshot?.activeId) || !snapshot.ready || previous === snapshot.activeId) continue;
+        if (next && !previous) {
+            previous = snapshot.activeId;
+            const moved = unwrapEvaluateResult(await page.evaluateOnce('(' + function advanceOnce(id) {
+                const active = document.querySelector('[data-e2e="feed-active-video"]');
+                const button = document.querySelector('[data-e2e="video-switch-next-arrow"]');
+                if (location.href !== 'https://www.douyin.com/?recommend=1' ||
+                    active?.getAttribute('data-e2e-vid') !== id || !button?.getClientRects().length ||
+                    button.getAttribute('aria-disabled') === 'true') return false;
+                const rect = button.getBoundingClientRect();
+                if (!button.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2))) return false;
+                button.click();
+                return true;
+            }.toString() + ')(' + JSON.stringify(previous) + ')'));
+            if (!moved) throw new CommandExecutionError('未找到可用的下一条按钮，或当前视频已经改变');
+            i = 0;
+            continue;
+        }
+        const rows = [];
+        const seen = new Set();
+        for (const item of snapshot.items) {
+            if (seen.has(item.id) || !item.author) continue;
+            seen.add(item.id);
+            const row = { rank: rows.length + 1, aweme_id: item.id, title: item.title, author: item.author,
+                likes: pageCount(item.likes), comments: pageCount(item.comments), shares: pageCount(item.shares),
+                url: 'https://www.douyin.com/video/' + item.id };
+            const approximate = ['likes', 'comments', 'shares'].filter(key => row[key] !== null && /[万亿]$/.test(item[key]));
+            if (approximate.length) row.approximate_counts = approximate;
+            rows.push(row);
+            if (rows.length >= limit) break;
+        }
+        if (rows.length && (!next || rows[0].aweme_id === snapshot.activeId)) return rows;
+    }
+    if (!previous) throw new EmptyResultError('douyin feed', '推荐页尚无可读取的视频卡片');
+    let reason, hint;
+    if (!last?.activeId) {
+        reason = 'active_card_missing';
+        hint = '点击后无法定位当前视频，请在浏览器查看页面是否发生变化';
+    } else if (last.activeId !== previous) {
+        reason = last.ready ? 'metadata_pending' : 'player_pending';
+        hint = last.ready ? '视频已切换，但资料不完整。请先去掉 --next 读取当前视频' :
+            '视频已切换，播放器尚未就绪。请等待播放后去掉 --next 读取当前视频';
+    } else if (!last.hasNextCard) {
+        reason = 'no_next_card';
+        hint = '点击后仍是原视频，页面没有加载出后续视频卡片。请先在网页确认能否手动切换，勿连续执行 --next';
+    } else {
+        reason = 'unchanged';
+        hint = '页面已有后续视频，但点击后当前视频未变。请检查播放器或弹窗';
+    }
+    throw Object.assign(new EmptyResultError('douyin feed', hint), { details: { reason, clicks: 1 } });
+}
+
+// Use the same bind/unbind operations as OpenCLI 2.2.0 browser commands.
+// Restrict discovery to one exact URL and never refresh or close the borrowed tab.
+async function fromOpenTab(host, limit, next, required) {
+    const { Page } = await import('@jackwener/opencli/browser/page');
+    if (!(host instanceof Page)) {
+        if (required) throw new CommandExecutionError('读取已打开的推荐页需要 Chrome Browser Bridge');
+        return null;
+    }
+    const { bindTab, sendCommand } = await import(new URL('daemon-client.js', import.meta.resolve('@jackwener/opencli/browser/page')));
+    const route = { contextId: host.contextId, preferredContextId: host.preferredContextId };
+    const tabs = await sendCommand('chrome-call', { surface: 'browser', ...route,
+        chromeMethod: 'tabs.query', chromeArgs: [{ url: RECOMMEND_URL }] });
+    const matching = tabs.filter(tab => tab.url === RECOMMEND_URL && !tab.incognito);
+    if (!matching.length && !required) return null;
+    if (matching.length !== 1 || matching[0].discarded) {
+        throw new CommandExecutionError('请在当前 Chrome 配置中打开并保留一个可播放的推荐页 ' + RECOMMEND_URL);
+    }
+    const session = 'dy-feed-' + process.pid + '-' + Date.now();
+    const tab = new Page(session, undefined, host.contextId, undefined, 'browser', undefined, host.preferredContextId);
+    await bindTab(session, { ...route, url: RECOMMEND_URL });
+    try {
+        return await readTab(tab, limit, next);
+    } finally {
+        await sendCommand('close-window', { session, surface: 'browser', ...route });
+    }
+}
+
 cli({
     site: 'douyin',
     name: 'feed',
     access: 'read',
-    description: '获取抖音首页推荐视频，按推荐顺序去重并列出互动数据',
+    description: '获取抖音推荐视频，优先读已打开的推荐页。页面缩写计数为近似值，JSON 用 approximate_counts 标注',
     domain: 'www.douyin.com',
     strategy: Strategy.COOKIE,
     browser: true,
     navigateBefore: false,
     example: 'opencli douyin feed --limit 5 -f json',
     args: [
+        { name: 'source', default: 'auto', choices: ['auto', 'tab', 'network'], help: 'auto 优先读取已打开的推荐页，tab 只读该页，network 使用独立页面' },
+        { name: 'next', type: 'bool', default: false, help: '在已打开的推荐页切换一次到下一条，默认不切换' },
         { name: 'limit', type: 'int', valueRequired: true, default: 10, help: '最多返回的视频数（1–50，实际可能更少）' },
     ],
     columns: ['rank', 'aweme_id', 'title', 'author', 'likes', 'comments', 'shares', 'url'],
     validateArgs: args => { requireCount(args.limit, 10, MAX_LIMIT); },
     func: async (page, kwargs) => {
         const limit = requireCount(kwargs.limit, 10, MAX_LIMIT);
+        if (kwargs.next === true && kwargs.source === 'network') throw new CommandExecutionError('--next 仅适用于已打开的推荐页');
+        if (kwargs.source !== 'network') {
+            const rows = await fromOpenTab(page, limit, kwargs.next === true, kwargs.next === true || kwargs.source === 'tab');
+            if (rows) return rows;
+        }
         const { frames: captured, legacy } = await firstBatches(page);
 
         const rows = [];

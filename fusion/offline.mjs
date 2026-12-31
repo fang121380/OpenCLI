@@ -105,7 +105,7 @@ cases.push(
 );
 async function run(t) {
     const cmd = getRegistry().get(t.feed?'douyin/feed':'douyin/reply');
-    const raw=t.feed?{limit:t.limit??2}:{target:vid,text:t.text??text};
+    const raw=t.feed?{limit:t.limit??2,source:'network'}:{target:vid,text:t.text??text};
     if(t.publish!==undefined)raw.publish=t.publish;
     if(t.cid!==undefined)raw.cid=t.cid;
     if(t.alias!==undefined)raw['comment-id']=t.alias;
@@ -180,5 +180,49 @@ for (const [name,t,check] of cases){
     const r=await run(t);
     results.push({name,pass:Boolean(check(r)),outcome:r.error??r.rows?.[0]?.status??(r.rows?.length+' rows'),gets:r.gets,posts:r.writes.length});
 }
+// Guest-mode DOM fixtures. No real Page object, bridge, or network calls.
+const { readTab } = await import('./adapters/douyin/feed.js');
+const card = (id, top, active=false, infoId=id, label='', readyState=4) => {
+    const player = { getAttribute:()=>id, querySelector:()=>({readyState}) };
+    const children = {
+        [active?'feed-active-video':'feed-video']:player, 'video-info':{getAttribute:()=>infoId},
+        'feed-video-nickname':{innerText:'@作者'},'video-desc':{innerText:'标题'},
+        'video-player-digg':{innerText:'163.7万'},'feed-comment-icon':{innerText:'9,020'},'video-player-share':{innerText:'分享'},
+    };
+    return {innerText:label,getBoundingClientRect:()=>({top}),querySelector:q=>children[q.split('"')[1]]};
+};
+const active = card(vid,0,true);
+const queued = card(other,900);
+async function guest(name,opts,check) {
+    let clicks=0;
+    const location = new URL(opts.url??'https://www.douyin.com/?recommend=1');
+    const button={getClientRects:()=>[{}],getAttribute:()=>null,contains:e=>e===button,
+        getBoundingClientRect:()=>({left:0,top:0,width:1,height:1}),click:()=>{clicks++}};
+    const cards=()=>clicks&&opts.advance?(opts.after??[card(vid,-900),card(other,0,true)]):opts.cards??[active,queued];
+    const document={body:{innerText:opts.text??'登录'},title:'抖音',
+        querySelectorAll:q=>q==='[data-e2e="feed-item"]'?cards():[],
+        querySelector:q=>q.includes('next-arrow')?button:cards().map(c=>c.querySelector(q)).find(Boolean),
+        elementFromPoint:()=>opts.covered?null:button};
+    const evaluate=async input=>structuredClone(vm.runInNewContext(buildEvaluateExpression(input,[]),
+        {location,document},{timeout:1000}));
+    let data, error, reason;
+    try { data=await readTab({evaluate,evaluateOnce:evaluate,wait:async()=>{}},opts.limit??3,!!opts.next); }
+    catch(e){if(!e.code)throw e;error=e.code;reason=e.details?.reason;}
+    results.push({name,pass:!!check(data,error,clicks,reason),reason,outcome:error??data.length+' rows',gets:0,posts:0,clicks});
+}
+await guest('游客页读当前与预加载，缩写计数标注',{},(d,e,c)=>!c&&d?.length===2&&d[0].likes===1637000&&d[0].comments===9020&&d[0].shares===null&&d[0].approximate_counts.join()==='likes'&&d[1].url.endsWith(other));
+await guest('游客页 limit=1',{limit:1},d=>d?.length===1&&d[0].aweme_id===vid);
+await guest('游客页过滤上一条、重复、广告和 ID 不一致的卡片',{cards:[card(child,-900),active,card(vid,300),card(child,400,false,child,'广告'),card(other,500,false,child)]},d=>d?.length===1&&d[0].aweme_id===vid);
+await guest('下一条点击一次，核对切换后的 ID',{next:true,advance:true},(d,e,c)=>d?.[0].aweme_id===other&&c===1);
+const stalled = reason => (d,e,c,r) => !d && e==='EMPTY_RESULT' && c===1 && r===reason;
+await guest('下一条未切换不重试',{next:true},stalled('unchanged'));
+await guest('仅上一条和当前卡片，未加载后续视频',{next:true,cards:[card(child,-900),active]},stalled('no_next_card'));
+await guest('视频 ID 已切换但播放器未就绪',{next:true,advance:true,after:[card(other,0,true,other,'',1)]},stalled('player_pending'));
+await guest('视频 ID 已切换但资料未就绪',{next:true,advance:true,after:[card(other,0,true,child)]},stalled('metadata_pending'));
+await guest('点击后当前卡片消失',{next:true,advance:true,after:[]},stalled('active_card_missing'));
+await guest('按钮被遮挡不点击',{next:true,covered:true},(d,e,c)=>e==='COMMAND_EXEC'&&!c);
+await guest('游客页登录提示停止',{text:'扫码登录',next:true},(d,e,c)=>e==='AUTH_REQUIRED'&&!c);
+await guest('游客页验证提示停止',{text:'请完成验证',next:true},(d,e,c)=>e==='SECURITY_BLOCK'&&!c);
+await guest('已切换至精选时不点击',{url:'https://www.douyin.com/jingxuan',next:true},(d,e,c)=>e==='COMMAND_EXEC'&&!c);
 console.log(JSON.stringify(results,null,2));
 if(results.some(v=>!v.pass))process.exitCode=1;
